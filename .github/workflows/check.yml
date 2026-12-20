@@ -58,7 +58,7 @@ jobs:
           fi
           case "${DOMAIN}" in
             http://*|https://*|/*|*" "*|*"?"*|*"#"*)
-              echo "::error::DOMAIN 必须填写纯主机名，不要带 https://、路径、查询参数或空格。当前值：${DOMAIN}"
+              echo "::error::DOMAIN 必须填写纯主机名，不要带 https://、路径、查询参数或空格。"
               exit 1
               ;;
           esac
