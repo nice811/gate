@@ -803,12 +803,24 @@ def _check_once(
                 result["rate_limited"] = True
             return result
 
-        payload = response.json()
+        content_type = response.headers.get("Content-Type", "")
+        try:
+            payload = response.json()
+        except ValueError:
+            sample = (response.text or "")[:240].replace("\n", " ").strip()
+            result["error"] = f"HTTP {response.status_code}: Worker 返回非 JSON 响应（{content_type or 'unknown'}），响应摘要：{sample or 'empty'}"
+            result["worker_error"] = True
+            result["response_status"] = response.status_code
+            result["response_content_type"] = content_type
+            return result
+
         success = bool(payload.get("success"))
         result["success"] = success
         result["status"] = "success" if success else "failed"
         result["latency_ms"] = payload.get("responseTime")
         result["colo"] = payload.get("colo")
+        result["response_status"] = response.status_code
+        result["response_content_type"] = content_type
         result["error"] = None if success else (
             payload.get("error") or payload.get("message") or "check failed"
         )
@@ -1392,7 +1404,21 @@ def main() -> None:
     )
 
     if unique_nodes and not success and len(worker_errors) == len(unique_nodes):
-        die("CLOUDFLARE WORKER", "检测 Worker 全部请求异常，本次不发布（保留上一次产物）")
+        probe = worker_errors[0] if worker_errors else {}
+        probe_error = str(probe.get("error") or "未知错误")
+        probe_status = probe.get("response_status")
+        probe_type = probe.get("response_content_type")
+        probe_detail = f"首个异常：{probe_error}"
+        if probe_status is not None:
+            probe_detail += f"；HTTP {probe_status}"
+        if probe_type:
+            probe_detail += f"；Content-Type: {probe_type}"
+        die(
+            "CLOUDFLARE WORKER",
+            "检测 Worker 全部请求异常，本次不发布（保留上一次产物）。"
+            f"{probe_detail}。请检查 DOMAIN 是否填写为纯域名、Worker/Pages 是否部署成功、自定义域 SSL 是否有效、"
+            "Cloudflare 防火墙/Access 挑战是否拦截 Actions 请求，以及 Worker 路由是否为 /check。",
+        )
 
     if unique_nodes and not success:
         die("RESULT", "所有节点检测失败，本次不发布（保留上一次产物）")
